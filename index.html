@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#0a0a0b">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Lovable Chat">
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🤖</text></svg>">
+  <title>Lovable Chat PWA</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+</head>
+<body>
+  <div id="app">
+    <!-- TELA DE SINCRONIZAÇÃO -->
+    <div id="sync-screen" class="screen">
+      <div class="sync-container">
+        <div class="sync-header">
+          <h1>🤖 Lovable Chat</h1>
+          <p>Sincronize com a extensão do PC</p>
+        </div>
+
+        <div class="sync-methods">
+          <!-- Opção 1: QR Code -->
+          <div class="sync-card">
+            <div class="sync-icon">📷</div>
+            <h3>Ler QR Code</h3>
+            <p>Aponte a câmera para o QR Code gerado pela extensão no PC</p>
+            <input type="file" id="qr-file-input" accept="image/*" capture="environment" style="display:none;">
+            <button class="btn-primary" onclick="document.getElementById('qr-file-input').click()">
+              📷 Escanear QR Code
+            </button>
+            <canvas id="qr-canvas" style="display:none;"></canvas>
+          </div>
+
+          <!-- Opção 2: Código manual -->
+          <div class="sync-card">
+            <div class="sync-icon">📝</div>
+            <h3>Colar Código</h3>
+            <p>Cole o código de sincronização gerado pela extensão</p>
+            <textarea id="sync-code-input" placeholder="Cole o código aqui..." rows="3"></textarea>
+            <button class="btn-secondary" onclick="syncFromCode()">
+              🔗 Sincronizar
+            </button>
+          </div>
+        </div>
+
+        <div id="sync-status" class="sync-status"></div>
+      </div>
+    </div>
+
+    <!-- TELA DE CHAT -->
+    <div id="chat-screen" class="screen" style="display:none;">
+      <div class="chat-header">
+        <button id="back-button" class="icon-btn" title="Voltar">←</button>
+        <div class="header-info">
+          <h2>Lovable Chat</h2>
+          <span id="project-id-display">Projeto: ---</span>
+        </div>
+        <button id="clear-chat-btn" class="icon-btn" title="Limpar">🗑️</button>
+      </div>
+
+      <div id="messages-container">
+        <div id="messages-list"></div>
+      </div>
+
+      <div id="file-previews"></div>
+
+      <div class="input-area">
+        <div class="input-row">
+          <label for="file-input" class="icon-btn" title="Anexar">📎
+            <input type="file" id="file-input" multiple accept="*/*" style="display:none;">
+          </label>
+          
+          <button id="voice-btn" class="icon-btn" title="Voz">🎤</button>
+          
+          <textarea id="message-input" placeholder="Digite sua mensagem..." rows="1"></textarea>
+          
+          <button id="send-btn" class="send-btn" title="Enviar">➤</button>
+        </div>
+        <div class="input-hint">📎 Anexar • 🎤 Voz • Enter enviar</div>
+      </div>
+
+      <div id="status-bar" class="status-bar"></div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
