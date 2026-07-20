@@ -4,16 +4,24 @@ let currentProjectId = null;
 let cookieString = null;
 let chatHistory = [];
 let isProcessing = false;
+let browserSessionId = null;
 
 // Inicialização
 document.addEventListener('DOMContentLoaded', () => {
   checkSavedSession();
   setupQRReader();
   setupChatListeners();
+  generateBrowserSessionId();
 });
 
+function generateBrowserSessionId() {
+  browserSessionId = localStorage.getItem('browserSessionId') || 
+    'bss_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  localStorage.setItem('browserSessionId', browserSessionId);
+}
+
 // ============================================
-// SINCRONIZAÇÃO
+// SINCRONIZAÇÃO (mantém igual)
 // ============================================
 function checkSavedSession() {
   const token = localStorage.getItem('lovable_token');
@@ -56,10 +64,10 @@ async function handleQRFile(event) {
     if (code && code.data) {
       await processSyncCode(code.data);
     } else {
-      showSyncStatus('❌ QR Code não detectado. Tente novamente.', 'error');
+      showSyncStatus('❌ QR Code não detectado', 'error');
     }
   } catch (error) {
-    showSyncStatus('❌ Erro ao ler QR Code: ' + error.message, 'error');
+    showSyncStatus('❌ Erro ao ler QR Code', 'error');
   }
 }
 
@@ -86,7 +94,6 @@ async function processSyncCode(encoded) {
       return;
     }
     
-    // Salva
     localStorage.setItem('lovable_token', decoded.token);
     localStorage.setItem('lovable_projectId', decoded.projectId);
     if (decoded.cookieString) {
@@ -105,7 +112,7 @@ async function processSyncCode(encoded) {
     }, 1000);
     
   } catch (error) {
-    showSyncStatus('❌ Código inválido ou corrompido', 'error');
+    showSyncStatus('❌ Código inválido', 'error');
   }
 }
 
@@ -205,17 +212,19 @@ async function sendMessage() {
   
   addMessage(message, 'user');
   
-  const loadingEl = createMessageElement('Pensando...', 'ai loading');
-  loadingEl.querySelector('.message')?.classList.add('loading');
-  document.getElementById('messages-list').appendChild(loadingEl);
+  // Mostra loading
+  const loadingMsg = createMessageElement('⏳ Pensando...', 'ai loading');
+  document.getElementById('messages-list').appendChild(loadingMsg);
+  scrollToBottom();
   
   try {
     const response = await sendToLovable(message);
-    loadingEl.remove();
+    loadingMsg.remove();
     addMessage(response, 'ai');
-    updateStatus('Enviado com sucesso', 'success');
+    updateStatus('✅ Enviado com sucesso', 'success');
   } catch (error) {
-    loadingEl.remove();
+    loadingMsg.remove();
+    addMessage('❌ Erro: ' + error.message, 'ai');
     updateStatus('Erro: ' + error.message, 'error');
   } finally {
     isProcessing = false;
@@ -223,17 +232,56 @@ async function sendMessage() {
 }
 
 async function sendToLovable(message) {
+  if (!authToken || !currentProjectId) {
+    throw new Error('Não sincronizado. Volte e escaneie o QR Code.');
+  }
+  
+  const ids = generateMessageIds();
+  
   const messageBody = {
-    id: 'umsg_' + Date.now().toString(36),
+    id: ids.userMessageId,
     message: message,
     files: [],
     selected_elements: [],
     chat_only: false,
-    thread_id: 'main',
-    current_page: '/',
-    view: 'preview'
+    optimisticImageUrls: [],
+    intent: "fix_error",
+    message_intent_metadata: {
+      fix_error_metadata: {
+        errors: [{
+          error_type: "build",
+          error_message: "",
+          build_event_id: "main:agent#" + generateRandomId(12) + "#bld:" + generateRandomId(8)
+        }]
+      }
+    },
+    contains_error: true,
+    error_ids: ["main:agent#" + generateRandomId(12) + "#bld:" + generateRandomId(8)],
+    ai_message_id: ids.aiMessageId,
+    thread_id: "main",
+    current_page: "/",
+    current_viewport_width: 390,
+    current_viewport_height: 844,
+    current_viewport_dpr: 3,
+    view: "preview",
+    view_description: "The user is currently viewing the preview.",
+    model: null,
+    network_requests: [],
+    runtime_errors: [],
+    integration_metadata: {
+      browser: {
+        preview_viewport_width: 390,
+        preview_viewport_height: 844,
+        is_logged_out: false
+      }
+    }
   };
-  
+
+  console.log('[PWA] Enviando mensagem...', {
+    projectId: currentProjectId.slice(0, 8) + '...',
+    messagePreview: message.slice(0, 50)
+  });
+
   const response = await fetch(
     `https://api.lovable.dev/projects/${currentProjectId}/chat`,
     {
@@ -241,30 +289,50 @@ async function sendToLovable(message) {
       headers: {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${authToken}`,
-        'Cookie': cookieString,
         'Origin': 'https://lovable.dev',
-        'Referer': 'https://lovable.dev/'
+        'Referer': 'https://lovable.dev/',
+        'Cookie': cookieString || '',
+        'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/122.0.0.0 Mobile Safari/537.36',
+        'x-client-git-sha': '04b3668677038d15039de65e27688c38ab80e9ab',
+        'x-browser-session-id': browserSessionId || '',
+        'x-lov-platform': '{"platform":"web","version":"96d78a825f60be3df0ab1bd832c8f511eb4b5775"}'
       },
       body: JSON.stringify(messageBody)
     }
   );
-  
+
+  console.log('[PWA] Resposta:', response.status);
+
   if (!response.ok) {
-    throw new Error('Erro ' + response.status);
+    let errorMsg = `Erro ${response.status}`;
+    try {
+      const errorData = await response.json();
+      errorMsg = errorData.message || errorData.error || errorMsg;
+    } catch (e) {
+      const errorText = await response.text();
+      if (errorText) errorMsg = errorText.slice(0, 100);
+    }
+    throw new Error(errorMsg);
   }
-  
+
   try {
     const data = await response.json();
-    return data.message || data.content || 'Resposta recebida!';
-  } catch {
-    return 'Resposta recebida com sucesso!';
+    
+    if (data.messages && data.messages.length > 0) {
+      const aiMsg = data.messages.find(m => m.id === ids.aiMessageId);
+      return aiMsg?.content || data.messages[data.messages.length - 1]?.content || 'Resposta recebida!';
+    }
+    
+    return data.message || data.content || data.text || '✅ Mensagem enviada! Verifique no PC.';
+  } catch (parseError) {
+    console.error('Erro ao parsear resposta:', parseError);
+    return '✅ Mensagem enviada! A resposta aparecerá no Lovable.';
   }
 }
 
 async function handleFileUpload(event) {
   const files = Array.from(event.target.files);
   for (const file of files) {
-    // Preview simples
     const previews = document.getElementById('file-previews');
     const preview = document.createElement('div');
     preview.className = 'file-preview';
@@ -294,4 +362,29 @@ function updateStatus(message, type) {
   if (type === 'success') {
     setTimeout(() => { bar.textContent = ''; bar.className = 'status-bar'; }, 5000);
   }
+}
+
+// Utilitários
+function generateRandomId(length = 10) {
+  const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  let result = '';
+  for (let i = 0; i < length; i++) {
+    result += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return result;
+}
+
+function generateRandomHex(bytes) {
+  const array = new Uint8Array(bytes);
+  crypto.getRandomValues(array);
+  return Array.from(array, byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function generateMessageIds() {
+  const r = generateRandomHex(3);
+  const r2 = generateRandomHex(2);
+  return {
+    userMessageId: 'umsg_01ktevtptd' + r2 + 's0d2' + r + 'x8cq70a' + generateRandomId(4),
+    aiMessageId: 'aimsg_01ktevtpvh' + r + '7n2rj62vz7'
+  };
 }
